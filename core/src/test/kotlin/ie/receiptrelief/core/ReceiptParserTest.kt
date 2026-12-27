@@ -128,6 +128,12 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun octoberReadWithAZero() {
+        assertEquals(LocalDate.of(2026, 10, 9), date("09-0ct-2026"))
+        assertEquals(LocalDate.of(2026, 10, 10), date("10 0ctober 2026"))
+    }
+
+    @Test
     fun picksTheDateOfPurchase() {
         val expected = LocalDate.of(2026, 3, 14)
         assertEquals(expected, date("Date: 14/03/2026\nPrinted 02/05/2026"))

@@ -154,8 +154,9 @@ object ReceiptParser {
 
     private fun hasWords(s: String) = s.replace(Regex("(?i)eur"), "").count { it.isLetter() } >= 2
 
-    /** Undoes common OCR slips inside numbers: "16 .49", "16. 49", "2O26", "5.OO". */
+    /** Undoes common OCR slips in numbers and dates: "16 .49", "16. 49", "2O26", "5.OO", "0ct". */
     private fun fixDigits(s: String): String = s
+        .replace(Regex("""0ct(?=\b|\d|ober)""", RegexOption.IGNORE_CASE), "Oct")
         .replace(Regex("""(?<=\d[.,/]?)[oO](?=[\doO.,/\s]|$)"""), "0")
         .replace(Regex("""(?<=\d[.,/]?0)[oO](?=\D|$)"""), "0")
         .replace(Regex("""(?<=\d)\s\.\s?(?=\d{2}(?!\d))|(?<=\d)\.\s(?=\d{2}(?!\d))"""), ".")
