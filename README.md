@@ -10,7 +10,8 @@ encrypted with keys in the Android Keystore, and it is excluded from Google back
 ## What it does
 
 - **Scan** with Google's document scanner (auto crop), or import a photo or PDF.
-- **Reads the receipt offline** with ML Kit text recognition and fills in provider, date, amount
+- **Reads the receipt offline** with ML Kit text recognition, rejoins the printed rows (so "TOTAL"
+  stays with its figure), and fills in provider, date, amount
   and the likely relief. You check and save.
 - **Totals per tax year** with an estimated refund for each relief, for the current year and the
   four years before (Revenue's four-year rule).

@@ -18,21 +18,57 @@ data class ParsedReceipt(
  */
 object ReceiptParser {
 
-    private val amountRegex = Regex("""(?<![\d.,])(?:€|EUR|eur)?\s?(\d{1,3}(?:[,\s]\d{3})*|\d+)[.,](\d{2})(?![\d])""")
-
-    private val totalWords = listOf(
-        "amount paid", "total paid", "total due", "amount due", "balance due", "grand total",
-        "total", "to pay", "paid", "amount", "fee", "charge",
+    /** 1,250.00 or 16,49, not part of a longer number, a percentage or a negative (discount) figure. */
+    private val amountRegex = Regex(
+        """(?<![\d.,])(?<!(?:^|\s)-\s?[€£]?)(?:€|EUR|eur)?\s?(\d{1,3}(?:,\d{3})+|\d+)[.,](\d{2})(?!\d|[.,]\d|\s?%|-)""",
     )
-    private val notTotalWords = listOf("subtotal", "sub total", "sub-total", "vat", "change", "tendered", "discount", "saving")
+    /** €60 with no cents, common on doctors' receipts. */
+    private val wholeEuroRegex = Regex("""(?:€|\bEUR)\s?(\d{1,3}(?:,\d{3})+|\d{1,6})(?![\d.,]*\d|\s?%)""", RegexOption.IGNORE_CASE)
+    /** "Total 60" at the end of a line, used only when nothing else on the receipt looks like money. */
+    private val bareTotalRegex = Regex("""\b(?:total|paid|amount|fee)\b\D{0,12}?(\d{1,3}(?:,\d{3})+|\d{1,6})$""", RegexOption.IGNORE_CASE)
 
-    private val monthNames = mapOf(
-        "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4, "may" to 5, "jun" to 6,
-        "jul" to 7, "aug" to 8, "sep" to 9, "sept" to 9, "oct" to 10, "nov" to 11, "dec" to 12,
+    /** Labels whose figure is never what was paid. */
+    private val notTotal = Regex(
+        """sub\s?-?\s?total|\bchange\b|\bdiscount|\bsaving|\bsaved\b|\bpoints\b|\bcash\s?back\b|\brounding\b|""" +
+            """\btotal\s+(?:items|qty|quantity|vat|tax|ex\b|excl|before|net)|\b(?:vat|tax)\s+total|\bnet\b|\bex\.?\s?vat|\bexcl|""" +
+            """\bto date\b|\bytd\b|\b(?:previous|opening)\s+balance|\brefund|\bsort code|\bauth""",
     )
-    private val numericDate = Regex("""\b(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})\b""")
-    private val isoDate = Regex("""\b(\d{4})-(\d{2})-(\d{2})\b""")
-    private val textDate = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b""")
+    private val vatWord = Regex("""\bvat\b|\btax\b""")
+    private val totalInclVat = Regex("""\b(?:total|amount|paid|due)\b.*\binc|\binc.*\b(?:total|amount|paid|due)\b""")
+    private val cashWord = Regex("""\bcash\b|\btendered\b|\btender\b""")
+
+    /** Label → how likely its figure is the amount the person paid. First match wins. */
+    private val totalLabels = listOf(
+        Regex("""\b(?:amount|total|you|fee|fees)\s+paid\b|\bpayment received\b|\bpaid with thanks\b""") to 105,
+        Regex("""\bgrand\s?total\b|\btotal\s+(?:to pay|due|payable|amount|eur|euro|sale)\b|\binvoice total\b""") to 100,
+        Regex("""\btotal\b""") to 95,
+        Regex("""\b(?:amount|balance)\s+(?:due|to pay|payable)\b|\bto pay\b""") to 85,
+        Regex("""\bpaid\b|\bpayment\b""") to 80,
+        Regex("""\bamount\b|\bbalance\b""") to 70,
+        Regex("""\b(?:visa|mastercard|debit|credit|card|contactless|sale|laser)\b""") to 60,
+        Regex("""\bfees?\b|\bcharges?\b|\bcost\b|\bprice\b|\bconsultation\b""") to 40,
+    )
+
+    private const val MONTHS =
+        "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+    private val monthKeys = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+    /** The year ends at a non-digit, or straight into a time: tills often print 14/03/202610:42. */
+    private const val YEAR = """(20\d{2}|\d{2})(?:(?=\d{2}:\d{2})|(?![\d:]))"""
+    private val isoDate = Regex("""(?<!\d)(20\d{2})\s?[-/.]\s?(\d{1,2})\s?[-/.]\s?(\d{1,2})(?!\d(?!\d:))""")
+    private val numericDate = Regex("""(?<![\d/.\-])(\d{1,2})\s?([/.\-])\s?(\d{1,2})\s?\2\s?$YEAR""")
+    private val spacedDate = Regex("""(?<![\d/.\-])(\d{2})\s(\d{2})\s(20\d{2})(?!\d)""")
+    private val textDate = Regex("""(?<!\d)(\d{1,2})\s?(?:st|nd|rd|th)?(?:\s+of)?[\s\-./,]*($MONTHS)[\s\-./,']*$YEAR""", RegexOption.IGNORE_CASE)
+    private val monthFirstDate = Regex("""\b($MONTHS)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d{2})(?!\d)""", RegexOption.IGNORE_CASE)
+
+    private val birthWord = Regex("""\bd\.?o\.?b\b|\bbirth\b|\bborn\b|\bsort code\b""", RegexOption.IGNORE_CASE)
+    private val otherDateWord = Regex(
+        """\bexp(?:iry|ires|iration)?\b|\bvalid\b|\bnext\b|\bdue\b|\breturns?\b|\buntil\b|\bbest before\b|\bappointment\b|""" +
+            """\bperiod\b|\bfrom\b|\bto\b|\bprinted\b|\bregistered\b|\bsince\b|\bprescribed\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val dateWord = Regex("""\bdate\b|\bissued\b|\bdispensed\b|\bpaid\b|\bsale\b|\btransaction\b""", RegexOption.IGNORE_CASE)
+    private val timeRegex = Regex("""\d{1,2}:\d{2}""")
 
     /** Keyword → relief, checked in order; first match wins. Lower-case. */
     private val categoryRules: List<Pair<Relief, List<String>>> = listOf(
@@ -68,51 +104,116 @@ object ReceiptParser {
     fun findAmount(lines: List<String>): Long? {
         data class Hit(val cents: Long, val score: Int)
         val hits = mutableListOf<Hit>()
-        lines.forEachIndexed { i, line ->
-            val l = line.lowercase(Locale.ROOT)
-            val amounts = amountRegex.findAll(line).mapNotNull { toCents(it) }.toList()
-            if (amounts.isEmpty()) return@forEachIndexed
-            var score = 0
-            val totalIdx = totalWords.indexOfFirst { l.contains(it) }
-            if (totalIdx >= 0) score += 100 - totalIdx * 5
-            if (notTotalWords.any { l.contains(it) }) score -= 150
-            if (line.contains('€') || l.contains("eur")) score += 5
-            // A "Total" label on its own line, with the figure on the next line.
-            if (i > 0 && totalWords.take(8).any { lines[i - 1].lowercase(Locale.ROOT).trim().endsWith(it) } &&
-                amountRegex.find(lines[i - 1]) == null
-            ) score += 80
-            amounts.forEach { hits += Hit(it, score) }
+        var labelAbove: String? = null // text of the previous line, if it had no figure of its own
+        for (raw in lines) {
+            val line = maskDates(fixDigits(raw))
+            val matches = (amountRegex.findAll(line) + wholeEuroRegex.findAll(line)).sortedBy { it.range.first }.toList()
+            if (matches.isEmpty()) {
+                labelAbove = line
+                continue
+            }
+            var label = ""
+            matches.forEachIndexed { i, m ->
+                // A figure belongs to the words just before it: "TOTAL 45.00 VAT 8.41".
+                val start = if (i == 0) 0 else matches[i - 1].range.last + 1
+                var own = line.substring(start, m.range.first)
+                if (i == 0 && !hasWords(own)) {
+                    val after = line.substring(m.range.last + 1, matches.getOrNull(1)?.range?.first ?: line.length)
+                    own = after.takeIf { hasWords(it) } ?: labelAbove.orEmpty()
+                }
+                if (hasWords(own)) label = own
+                val cents = toCents(m)
+                val score = scoreLabel(label)
+                if (cents != null && score != null) {
+                    hits += Hit(cents, score + if (m.value.contains('€') || m.value.contains("eur", true)) 2 else 0)
+                }
+            }
+            labelAbove = null
         }
-        if (hits.isEmpty()) return null
+        if (hits.isEmpty()) {
+            return lines.firstNotNullOfOrNull { l ->
+                val line = maskDates(fixDigits(l))
+                if (scoreLabel(line) == null) null
+                else bareTotalRegex.find(line)?.let { it.groupValues[1].replace(",", "").toLong() * 100 }?.takeIf { it > 0 }
+            }
+        }
         val best = hits.maxOf { it.score }
         return hits.filter { it.score == best }.maxOf { it.cents }
     }
 
+    /** How likely a figure with this label is the amount paid, or null if it can't be. */
+    private fun scoreLabel(label: String): Int? {
+        // OCR often reads the letters of TOTAL as digits.
+        val l = label.lowercase(Locale.ROOT).replace(Regex("""\bt[o0]t[a4][l1i|]"""), "total")
+        if (notTotal.containsMatchIn(l)) return null
+        if (vatWord.containsMatchIn(l) && !totalInclVat.containsMatchIn(l)) return null
+        // Cash handed over can be more than the bill, so it is only a last resort.
+        if (cashWord.containsMatchIn(l)) return -10
+        return totalLabels.firstOrNull { (words, _) -> words.containsMatchIn(l) }?.second ?: 0
+    }
+
+    private fun hasWords(s: String) = s.replace(Regex("(?i)eur"), "").count { it.isLetter() } >= 2
+
+    /** Undoes common OCR slips inside numbers: "16 .49", "16. 49", "2O26", "5.OO". */
+    private fun fixDigits(s: String): String = s
+        .replace(Regex("""(?<=\d[.,/]?)[oO](?=[\doO.,/\s]|$)"""), "0")
+        .replace(Regex("""(?<=\d[.,/]?0)[oO](?=\D|$)"""), "0")
+        .replace(Regex("""(?<=\d)\s\.\s?(?=\d{2}(?!\d))|(?<=\d)\.\s(?=\d{2}(?!\d))"""), ".")
+
+    /** Hides dates such as 14.03.26 so they aren't read as money. */
+    private fun maskDates(line: String): String =
+        listOf(isoDate, numericDate, spacedDate).fold(line) { l, r -> r.replace(l) { "#".repeat(it.value.length) } }
+
     private fun toCents(m: MatchResult): Long? {
-        val whole = m.groupValues[1].replace(",", "").replace(" ", "")
-        val cents = m.groupValues[2]
-        val v = (whole.toLongOrNull() ?: return null) * 100 + cents.toLong()
+        val whole = m.groupValues[1].replace(",", "")
+        val cents = m.groupValues.getOrNull(2)?.toLong() ?: 0
+        val v = (whole.toLongOrNull() ?: return null) * 100 + cents
         return if (v in 1..10_000_000_00) v else null
     }
 
+    /** The date on the receipt, preferring one labelled "Date" or printed beside a time. */
     fun findDate(text: String, today: LocalDate): LocalDate? {
-        val found = mutableListOf<LocalDate>()
-        isoDate.findAll(text).forEach { m ->
-            safeDate(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())?.let(found::add)
+        data class Hit(val date: LocalDate, val score: Int)
+        val hits = mutableListOf<Hit>()
+        var labelAbove = ""
+        for (raw in text.lines().filter { it.isNotBlank() }) {
+            val line = fixDigits(raw)
+            val found = datesIn(line)
+            var label = ""
+            found.forEachIndexed { i, (range, date) ->
+                val before = line.substring(if (i == 0) 0 else found[i - 1].first.last + 1, range.first)
+                if (hasWords(before)) label = before else if (i == 0) label = labelAbove
+                if (birthWord.containsMatchIn(label)) return@forEachIndexed
+                if (date.isAfter(today) || date.year < today.year - 10) return@forEachIndexed
+                var score = 0
+                if (dateWord.containsMatchIn(label)) score += 30
+                if (otherDateWord.containsMatchIn(label)) score -= 40
+                if (timeRegex.containsMatchIn(before) || timeRegex.containsMatchIn(line.drop(range.last + 1).take(15))) score += 20
+                hits += Hit(date, score)
+            }
+            labelAbove = if (found.isEmpty()) line else ""
         }
-        numericDate.findAll(text).forEach { m ->
-            var y = m.groupValues[3].toInt()
-            if (y < 100) y += 2000
-            // Irish receipts use day/month/year.
-            safeDate(y, m.groupValues[2].toInt(), m.groupValues[1].toInt())?.let(found::add)
-        }
-        textDate.findAll(text).forEach { m ->
-            val month = monthNames[m.groupValues[2].lowercase(Locale.ROOT).take(4).let { if (it == "sept") it else it.take(3) }]
-            if (month != null) safeDate(m.groupValues[3].toInt(), month, m.groupValues[1].toInt())?.let(found::add)
-        }
-        val plausible = found.filter { !it.isAfter(today) && it.year >= today.year - 10 }
-        return plausible.maxOrNull()
+        val best = hits.maxOfOrNull { it.score } ?: return null
+        return hits.filter { it.score == best }.maxOf { it.date }
     }
+
+    private fun datesIn(line: String): List<Pair<IntRange, LocalDate>> {
+        val out = mutableListOf<Pair<IntRange, LocalDate>>()
+        fun add(m: MatchResult, y: String, month: Int, d: String) {
+            if (out.any { it.first.first <= m.range.last && m.range.first <= it.first.last }) return
+            val year = y.toInt().let { if (it < 100) it + 2000 else it }
+            safeDate(year, month, d.toInt())?.let { out += m.range to it }
+        }
+        isoDate.findAll(line).forEach { m -> m.groupValues.let { add(m, it[1], it[2].toInt(), it[3]) } }
+        // Irish receipts use day/month/year.
+        numericDate.findAll(line).forEach { m -> m.groupValues.let { add(m, it[4], it[3].toInt(), it[1]) } }
+        spacedDate.findAll(line).forEach { m -> m.groupValues.let { add(m, it[3], it[2].toInt(), it[1]) } }
+        textDate.findAll(line).forEach { m -> m.groupValues.let { add(m, it[3], monthOf(it[2]), it[1]) } }
+        monthFirstDate.findAll(line).forEach { m -> m.groupValues.let { add(m, it[3], monthOf(it[1]), it[2]) } }
+        return out.sortedBy { it.first.first }
+    }
+
+    private fun monthOf(name: String) = monthKeys.indexOf(name.take(3).lowercase(Locale.ROOT)) + 1
 
     private fun safeDate(y: Int, m: Int, d: Int): LocalDate? = try {
         LocalDate.of(y, m, d)

@@ -106,7 +106,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val healthRecord = _tab.value == HomeTab.RECORDS
                 _draft.value = Draft(
                     provider = parsed.provider.orEmpty(),
-                    date = (parsed.date ?: LocalDate.now()).format(DATE_FMT),
+                    // Left empty when unreadable: today's date would look as if it came from the receipt.
+                    date = parsed.date?.format(DATE_FMT).orEmpty(),
                     amount = parsed.amountCents?.let { centsToText(it) }.orEmpty(),
                     relief = if (parsed.relief == Relief.OTHER) Relief.HEALTH else parsed.relief,
                     imageFiles = pages.imageFiles,

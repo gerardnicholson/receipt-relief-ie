@@ -77,4 +77,66 @@ class ReceiptParserTest {
             ReceiptParser.exportName(LocalDate.of(2026, 3, 14), "Hickey's Pharmacy", 1649),
         )
     }
+
+    private fun amount(vararg lines: String) = ReceiptParser.findAmount(lines.toList())
+    private fun date(text: String) = ReceiptParser.findDate(text, today)
+
+    @Test
+    fun totalIsNotConfusedWithOtherFigures() {
+        assertEquals(4520L, amount("TOTAL 45.20", "CASH 50.00", "CHANGE 4.80"))
+        assertEquals(4520L, amount("BALANCE DUE 45.20", "CASH 50.00", "CHANGE DUE 4.80"))
+        assertEquals(4500L, amount("Total (incl. VAT) 45.00", "VAT 23% 8.41"))
+        assertEquals(4500L, amount("Total ex VAT 36.59", "Total VAT 8.41", "Total 45.00"))
+        assertEquals(4500L, amount("TOTAL 45.00 VAT 8.41", "Year to date total 310.00"))
+        assertEquals(12000L, amount("Total 200.00", "Insurer 80.00", "Amount paid 120.00"))
+        assertEquals(2200L, amount("SUBTOTAL 27.00", "TOTAL SAVINGS -5.00", "TOTAL 22.00"))
+        assertEquals(20000L, amount("Consultation 1 200.00"))
+        assertEquals(1649L, amount("Items 12.50 3.99", "VISA DEBIT 16.49"))
+    }
+
+    @Test
+    fun totalSurvivesOcrSlips() {
+        assertEquals(1649L, amount("T0TAL 16 .49"))
+        assertEquals(1649L, amount("TOTAL € 16. 49"))
+        assertEquals(1500L, amount("TOTAL 15.OO"))
+        assertEquals(1649L, amount("TOTAL 16,49"))
+        assertEquals(125000L, amount("TOTAL €1,250.00"))
+    }
+
+    @Test
+    fun wholeEuroAmounts() {
+        assertEquals(6000L, amount("GP visit", "Fee €60"))
+        assertEquals(125000L, amount("Total: €1,250"))
+        assertEquals(6000L, amount("Received with thanks", "Total paid 60"))
+        assertEquals(null, amount("Total items 3"))
+    }
+
+    @Test
+    fun datesAreNotMoney() {
+        assertEquals(500L, amount("14.03.26", "Item 5.00"))
+        assertEquals(null, amount("Date 14.03.2026"))
+    }
+
+    @Test
+    fun dateFormats() {
+        val expected = LocalDate.of(2026, 3, 14)
+        listOf(
+            "14/03/2026", "14/3/26", "14-03-26 10:42", "14.03.2026", "14 / 03 / 2026", "14 03 2026", "14/03/202610:42", "14/03/2610:42",
+            "14/O3/2O26", "14 Mar 26", "14-MAR-2026", "14MAR26", "14th March, 2026", "Sat 14 Mar 2026", "14th of March 2026",
+            "March 14, 2026", "2026-03-14", "2026-03-14T10:42", "2026/03/14", "14 Mar '26",
+        ).forEach { assertEquals(expected, date(it), it) }
+    }
+
+    @Test
+    fun picksTheDateOfPurchase() {
+        val expected = LocalDate.of(2026, 3, 14)
+        assertEquals(expected, date("Date: 14/03/2026\nPrinted 02/05/2026"))
+        assertEquals(expected, date("DOB 05/06/2019\n14/03/2026"))
+        assertEquals(expected, date("DOB 05/06/2019  Date 14/03/2026"))
+        assertEquals(expected, date("14/03/2026 10:42\nReturn before 11/04/2026"))
+        assertEquals(expected, date("Date\n14/03/2026\nRegistered 01/09/2026"))
+        assertEquals(null, date("Date of birth 05/06/2019"))
+        assertEquals(null, date("Tel 01 679 0467\nOpen 09:00 to 18:30"))
+        assertEquals(null, date("Mon 5 May 18:30"))
+    }
 }
