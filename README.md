@@ -24,9 +24,15 @@ Refund figures are estimates, not tax advice.
 
 ## Install
 
-Every push to `main` builds an APK on GitHub Actions. Open the latest run under **Actions → Build
-APK**, download `receipt-relief-apk`, unzip it, copy the `.apk` to your phone and open it (allow
-"Install unknown apps" for your file manager when asked).
+On the phone, sign in to GitHub in Chrome, open **Releases**, and download the `.apk` from the
+latest one (allow Chrome to install unknown apps when asked). It needs a 64-bit ARM phone.
+
+Release APKs are signed with one permanent key, so each installs over the last and keeps your
+receipts. APKs from GitHub Actions use a throwaway key: they are only a build check, and Android
+won't install them over a release.
+
+To sign a release, put a `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`) in the project root and run `./gradlew :app:assembleRelease`. Never commit the key.
 
 ## Build locally
 
