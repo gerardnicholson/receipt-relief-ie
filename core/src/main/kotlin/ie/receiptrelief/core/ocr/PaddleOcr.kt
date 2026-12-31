@@ -17,7 +17,7 @@ data class ReadText(val text: String, val confidence: Float, val box: TextBox)
  */
 class PaddleOcr(detector: ByteArray, recognizer: ByteArray) : AutoCloseable {
 
-    private val env = OrtEnvironment.getEnvironment()
+    private val env = OrtEnvironment.getEnvironment().apply { setTelemetry(false) }
     private val detect = env.createSession(detector, OrtSession.SessionOptions())
     private val read = env.createSession(recognizer, OrtSession.SessionOptions())
 
