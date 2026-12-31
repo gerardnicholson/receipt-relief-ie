@@ -102,7 +102,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _message.value = "Couldn't open that file."
                     return@launch
                 }
-                val parsed = withContext(Dispatchers.Default) { ReceiptParser.parse(pages.text) }
+                val parsed = withContext(Dispatchers.Default) { ReceiptParser.parseAll(listOf(pages.text, pages.boostedText)) }
                 val healthRecord = _tab.value == HomeTab.RECORDS
                 _draft.value = Draft(
                     provider = parsed.provider.orEmpty(),

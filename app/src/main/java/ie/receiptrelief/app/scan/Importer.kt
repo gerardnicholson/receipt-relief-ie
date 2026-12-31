@@ -8,29 +8,28 @@ import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.net.Uri
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import android.util.Log
 import ie.receiptrelief.app.data.ReceiptRepository
-import ie.receiptrelief.core.OcrLine
-import ie.receiptrelief.core.RowBuilder
+import ie.receiptrelief.core.ocr.PaddleOcr
+import ie.receiptrelief.core.ocr.PageReader
+import ie.receiptrelief.core.ocr.PageText
+import ie.receiptrelief.core.ocr.Picture
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlin.math.atan2
-import kotlin.math.hypot
 
 /** Result of importing pages: encrypted image files plus the text read from them. */
-data class ImportedPages(val imageFiles: List<String>, val text: String)
+data class ImportedPages(val imageFiles: List<String>, val text: String, val boostedText: String = "")
 
 /**
- * Turns scanned images or a PDF into encrypted JPEGs and reads their text with ML Kit's
- * bundled, fully offline text recognizer.
+ * Turns scanned images or a PDF into encrypted JPEGs and reads their text on the phone with
+ * PaddleOCR's open models, which are part of the app.
  */
 class Importer(private val context: Context, private val repo: ReceiptRepository) {
 
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    /** Loading the models takes a moment, so it waits for the first receipt. */
+    private val reader by lazy { PageReader(PaddleOcr(asset("ocr/det.onnx"), asset("ocr/rec.onnx"))) }
+
+    private fun asset(name: String) = context.assets.open(name).use { it.readBytes() }
 
     suspend fun importImages(uris: List<Uri>): ImportedPages = importPages(uris.size) { decode(uris[it]) }
 
@@ -47,30 +46,26 @@ class Importer(private val context: Context, private val repo: ReceiptRepository
     /** Loads one page at a time, because pages are kept large enough for small print to be readable. */
     private suspend fun importPages(count: Int, load: (Int) -> Bitmap?): ImportedPages {
         val files = mutableListOf<String>()
-        val texts = mutableListOf<String>()
+        val texts = mutableListOf<PageText>()
         for (i in 0 until count) {
             val bmp = withContext(Dispatchers.IO) { load(i) } ?: continue
-            val jpeg = withContext(Dispatchers.Default) { ReceiptRepository.toJpeg(bmp) }
+            val read = withContext(Dispatchers.Default) {
+                runCatching { reader.read(bmp.toPicture()) }.onFailure { Log.w("Importer", "Couldn't read page", it) }.getOrNull()
+            }
+            // Keep the photo the right way up, for viewing and for the export to Revenue.
+            val upright = upright(bmp, 90f * (read?.quarterTurns ?: 0))
+            val jpeg = withContext(Dispatchers.Default) { ReceiptRepository.toJpeg(upright) }
             files += repo.storeJpeg(jpeg)
-            val read = runCatching { recognizer.process(InputImage.fromBitmap(bmp, 0)).await() }.getOrNull()
-            if (read != null) texts += RowBuilder.toText(read.textBlocks.flatMap { it.lines }.mapNotNull(::toOcrLine))
+            if (read != null) texts += read
         }
-        return ImportedPages(files, texts.filter { it.isNotBlank() }.joinToString("\n"))
+        fun join(text: (PageText) -> String) = texts.map(text).filter { it.isNotBlank() }.joinToString("\n")
+        return ImportedPages(files, join { it.text }, join { it.boostedText })
     }
 
-    /** Corner points run clockwise from the top left of the text, so they also give its angle. */
-    private fun toOcrLine(line: Text.Line): OcrLine? {
-        val p = line.cornerPoints?.takeIf { it.size == 4 } ?: return null
-        val dx = (p[1].x - p[0].x).toFloat()
-        val dy = (p[1].y - p[0].y).toFloat()
-        return OcrLine(
-            text = line.text,
-            centerX = p.sumOf { it.x } / 4f,
-            centerY = p.sumOf { it.y } / 4f,
-            width = hypot(dx, dy),
-            height = hypot((p[3].x - p[0].x).toFloat(), (p[3].y - p[0].y).toFloat()),
-            angle = atan2(dy, dx),
-        )
+    private fun Bitmap.toPicture(): Picture {
+        val pixels = IntArray(width * height)
+        getPixels(pixels, 0, width, 0, 0, width, height)
+        return Picture(width, height, pixels)
     }
 
     private fun decode(uri: Uri): Bitmap? = runCatching {

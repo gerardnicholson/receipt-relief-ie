@@ -145,4 +145,67 @@ class ReceiptParserTest {
         assertEquals(null, date("Tel 01 679 0467\nOpen 09:00 to 18:30"))
         assertEquals(null, date("Mon 5 May 18:30"))
     }
+
+    @Test
+    fun claimForm() {
+        val text = """
+            PRESCRIPTION CLAIM  FORM  FORM NO.  A/00001
+            DAY  MONTH  YEAR
+            PRIVATE SCRIPTS (0)  DATE DISPENSED  14052026
+            PATIENT NAME  Example Person  PRESCRIBER NAME  Dr Ann Sample
+            PARACETAMOL 500MG TABS  12345  E9.35
+            VITAMIN D TABS  67890  E5.00
+            FOURTFFN FUrOs AND 35c  E14.35
+            TOTAL PAID BY/OR ON BEHALF OF PATIENT
+            Complete the following only  Sampletown Pharmacy Ltd  21000
+            Claimant Signature
+        """.trimIndent()
+        val r = ReceiptParser.parse(text, LocalDate.of(2026, 12, 31))
+        assertEquals(LocalDate.of(2026, 5, 14), r.date)
+        assertEquals(1435L, r.amountCents)
+        assertEquals("Sampletown Pharmacy Ltd", r.provider)
+        assertEquals(Relief.HEALTH, r.relief)
+    }
+
+    @Test
+    fun amountsInWords() {
+        assertEquals(1208L, amount("TOTAL PAID BY/OR ON BEHALF OF PATIENT  TWELVE Euros AND 8c"))
+        assertEquals(1435L, amount("FOURTEEN Euros AND 35c  614.35")) // € misread as 6
+        assertEquals(12500L, amount("One hundred and twenty-five euro"))
+        assertEquals(null, amount("Prices in euros"))
+    }
+
+    @Test
+    fun handwrittenAmountReadAsLetters() {
+        assertEquals(5000L, amount("The sum of  Eso"))
+        assertEquals(null, amount("Esso", "Eso"))
+    }
+
+    @Test
+    fun stampedAndBoxedDates() {
+        assertEquals(LocalDate.of(2026, 4, 23), date("2 3 APR 2026"))
+        assertEquals(LocalDate.of(2026, 4, 23), date("DATE DISPENSED  2 3 0 4 2 0 2 6"))
+        assertEquals(null, date("Ref 14052026"))
+    }
+
+    @Test
+    fun shortNamesOnlyMatchWholeWords() {
+        assertEquals(Relief.OTHER, ReceiptParser.findRelief(" signature "))
+        assertEquals(Relief.TUITION, ReceiptParser.findRelief(" atu sligo "))
+    }
+
+    @Test
+    fun secondReadingFillsGaps() {
+        val r = ReceiptParser.parseAll(listOf("Example Pharmacy\n14/03/2026", "Example Pharmacy\nTotal 12.00\n15/03/2026"), today)
+        assertEquals(LocalDate.of(2026, 3, 14), r.date)
+        assertEquals(1200L, r.amountCents)
+    }
+
+    @Test
+    fun bestLabelledAmountWinsAcrossReadings() {
+        // On a bent page the first reading put each figure one row too low.
+        val slipped = "Consultant fees  1,850.00\n250.00\nPatient excess paid by card  0.00\nBalance outstanding"
+        val right = "Consultant fees  1,850.00\nPatient excess paid by card  250.00\nBalance outstanding  0.00"
+        assertEquals(25000L, ReceiptParser.parseAll(listOf(slipped, right), today).amountCents)
+    }
 }

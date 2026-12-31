@@ -10,9 +10,9 @@ encrypted with keys in the Android Keystore, and it is excluded from Google back
 ## What it does
 
 - **Scan** with Google's document scanner (auto crop), or import a photo or PDF.
-- **Reads the receipt offline** with ML Kit text recognition, rejoins the printed rows (so "TOTAL"
-  stays with its figure), and fills in provider, date, amount and the likely relief. You check
-  and save.
+- **Reads the receipt offline** with PaddleOCR's open PP-OCRv6 models (Apache 2.0, included in the
+  app), whichever way up the photo is, and fills in provider, date, amount and the likely relief.
+  Anything it can't read is left empty for you. You check and save.
 - **Totals per tax year** with an estimated refund for each relief, for the current year and the
   four years before (Revenue's four-year rule).
 - **Deadline reminders** in December for the oldest open year, and in January for last year.
@@ -42,6 +42,6 @@ Android Studio (Ladybug or newer), or `./gradlew :app:assembleDebug` with the An
 
 ## Layout
 
-- `core/` pure Kotlin: receipt text parser, relief calculator, deadlines (unit tested).
-- `app/` Android: Compose UI, Room + SQLCipher storage, ML Kit scanning and OCR, export,
+- `core/` pure Kotlin: text recognition, receipt text parser, relief calculator, deadlines (unit tested).
+- `app/` Android: Compose UI, Room + SQLCipher storage, document scanning, PaddleOCR via ONNX Runtime, export,
   WorkManager reminders, biometric lock.
