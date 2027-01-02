@@ -30,5 +30,10 @@
             </intent-filter>
         </activity>
 
+        <!-- ONNX Runtime's usage reporting. Without internet access it can't send, and it isn't wanted. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
     </application>
 </manifest>

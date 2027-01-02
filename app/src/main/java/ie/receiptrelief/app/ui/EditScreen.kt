@@ -21,9 +21,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,14 +56,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ie.receiptrelief.core.Person
 import ie.receiptrelief.core.Relief
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditScreen(vm: MainViewModel) {
     val draft by vm.draft.collectAsState()
     val d = draft ?: return
+    val busy by vm.busy.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var pickDate by remember { mutableStateOf(false) }
     BackHandler { vm.discardDraft() }
 
     Scaffold(
@@ -78,11 +85,17 @@ fun EditScreen(vm: MainViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (d.imageFiles.isNotEmpty()) Thumbnails(vm, d.imageFiles)
+            if (d.imageFiles.isNotEmpty() && !d.isNew) {
+                OutlinedButton(onClick = vm::readAgain, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Reading the photo…" else "Read photo again")
+                }
+            }
             if (d.autoFilled) {
                 Text(
-                    "Filled in from the photo. Please check each field.",
+                    if (d.readFailed) "Something went wrong reading the photo. Please fill in the details."
+                    else "Filled in from the photo. Please check each field.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (d.readFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -97,12 +110,15 @@ fun EditScreen(vm: MainViewModel) {
             OutlinedTextField(
                 d.date, { v -> vm.updateDraft { it.copy(date = v) } },
                 label = { Text("Date (dd/mm/yyyy)") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                supportingText = notRead(d.autoFilled && d.date.isBlank(), "date"),
+                trailingIcon = { IconButton(onClick = { pickDate = true }) { Icon(Icons.Default.DateRange, "Pick a date") } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
             if (!d.isHealthRecord) {
                 OutlinedTextField(
                     d.amount, { v -> vm.updateDraft { it.copy(amount = v) } },
                     label = { Text("Amount paid (€)") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    supportingText = notRead(d.autoFilled && d.amount.isBlank(), "total"),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 Picker("Relief", d.relief, Relief.entries, { it.label }) { v -> vm.updateDraft { it.copy(relief = v) } }
@@ -133,6 +149,24 @@ fun EditScreen(vm: MainViewModel) {
         }
     }
 
+    if (pickDate) {
+        val utcDay = MainViewModel.parseDate(d.date) ?: LocalDate.now()
+        val state = rememberDatePickerState(initialSelectedDateMillis = utcDay.toEpochDay() * DAY_MS)
+        DatePickerDialog(
+            onDismissRequest = { pickDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickDate = false
+                    state.selectedDateMillis?.let { ms ->
+                        val picked = LocalDate.ofEpochDay(Math.floorDiv(ms, DAY_MS)).format(MainViewModel.DATE_FMT)
+                        vm.updateDraft { it.copy(date = picked) }
+                    }
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -143,6 +177,12 @@ fun EditScreen(vm: MainViewModel) {
         )
     }
 }
+
+private const val DAY_MS = 86_400_000L
+
+/** A note under a field the app couldn't fill in from the photo. */
+private fun notRead(show: Boolean, what: String): (@Composable () -> Unit)? =
+    if (show) { { Text("Couldn't read the $what. Please add it.") } } else null
 
 @Composable
 private fun Thumbnails(vm: MainViewModel, files: List<String>) {

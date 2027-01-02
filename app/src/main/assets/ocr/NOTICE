@@ -1,0 +1,4 @@
+det.onnx and rec.onnx are the PP-OCRv6 "small" text detection and recognition models from
+PaddleOCR (https://github.com/PaddlePaddle/PaddleOCR), Copyright PaddlePaddle Authors, converted to
+ONNX by RapidOCR (https://github.com/RapidAI/RapidOCR), version 3.10.1.
+Licensed under the Apache License 2.0; see LICENSE. The files are unmodified.

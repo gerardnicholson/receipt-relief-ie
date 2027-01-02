@@ -10,8 +10,9 @@ encrypted with keys in the Android Keystore, and it is excluded from Google back
 ## What it does
 
 - **Scan** with Google's document scanner (auto crop), or import a photo or PDF.
-- **Reads the receipt offline** with ML Kit text recognition and fills in provider, date, amount
-  and the likely relief. You check and save.
+- **Reads the receipt offline** with PaddleOCR's open PP-OCRv6 models (Apache 2.0, included in the
+  app), whichever way up the photo is, and fills in provider, date, amount and the likely relief.
+  Anything it can't read is left empty for you. You check and save.
 - **Totals per tax year** with an estimated refund for each relief, for the current year and the
   four years before (Revenue's four-year rule).
 - **Deadline reminders** in December for the oldest open year, and in January for last year.
@@ -24,9 +25,15 @@ Refund figures are estimates, not tax advice.
 
 ## Install
 
-Every push to `main` builds an APK on GitHub Actions. Open the latest run under **Actions → Build
-APK**, download `receipt-relief-apk`, unzip it, copy the `.apk` to your phone and open it (allow
-"Install unknown apps" for your file manager when asked).
+On the phone, sign in to GitHub in Chrome, open **Releases**, and download the `.apk` from the
+latest one (allow Chrome to install unknown apps when asked). It needs a 64-bit ARM phone.
+
+Release APKs are signed with one permanent key, so each installs over the last and keeps your
+receipts. APKs from GitHub Actions use a throwaway key: they are only a build check, and Android
+won't install them over a release.
+
+To sign a release, put a `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`) in the project root and run `./gradlew :app:assembleRelease`. Never commit the key.
 
 ## Build locally
 
@@ -35,6 +42,6 @@ Android Studio (Ladybug or newer), or `./gradlew :app:assembleDebug` with the An
 
 ## Layout
 
-- `core/` pure Kotlin: receipt text parser, relief calculator, deadlines (unit tested).
-- `app/` Android: Compose UI, Room + SQLCipher storage, ML Kit scanning and OCR, export,
+- `core/` pure Kotlin: text recognition, receipt text parser, relief calculator, deadlines (unit tested).
+- `app/` Android: Compose UI, Room + SQLCipher storage, document scanning, PaddleOCR via ONNX Runtime, export,
   WorkManager reminders, biometric lock.
