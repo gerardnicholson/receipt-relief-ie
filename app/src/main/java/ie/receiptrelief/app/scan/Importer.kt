@@ -18,7 +18,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Result of importing pages: encrypted image files plus the text read from them. */
-data class ImportedPages(val imageFiles: List<String>, val text: String, val boostedText: String = "")
+data class ImportedPages(
+    val imageFiles: List<String>,
+    val text: String,
+    val boostedText: String = "",
+    /** A page couldn't be read at all, e.g. because the phone ran out of memory. */
+    val readFailed: Boolean = false,
+)
 
 /**
  * Turns scanned images or a PDF into encrypted JPEGs and reads their text on the phone with
@@ -49,17 +55,29 @@ class Importer(private val context: Context, private val repo: ReceiptRepository
         val texts = mutableListOf<PageText>()
         for (i in 0 until count) {
             val bmp = withContext(Dispatchers.IO) { load(i) } ?: continue
-            val read = withContext(Dispatchers.Default) {
-                runCatching { reader.read(bmp.toPicture()) }.onFailure { Log.w("Importer", "Couldn't read page", it) }.getOrNull()
-            }
+            val read = readPage(bmp)
             // Keep the photo the right way up, for viewing and for the export to Revenue.
             val upright = upright(bmp, 90f * (read?.quarterTurns ?: 0))
             val jpeg = withContext(Dispatchers.Default) { ReceiptRepository.toJpeg(upright) }
             files += repo.storeJpeg(jpeg)
             if (read != null) texts += read
         }
+        return pagesOf(files, texts)
+    }
+
+    /** Reads photos that are already stored, for receipts saved with an older version of the app. */
+    suspend fun readAgain(files: List<String>): ImportedPages {
+        val texts = files.mapNotNull { name -> repo.loadBitmap(name, Int.MAX_VALUE)?.let { readPage(it) } }
+        return pagesOf(files, texts)
+    }
+
+    private suspend fun readPage(bmp: Bitmap): PageText? = withContext(Dispatchers.Default) {
+        runCatching { reader.read(bmp.toPicture()) }.onFailure { Log.w("Importer", "Couldn't read page", it) }.getOrNull()
+    }
+
+    private fun pagesOf(files: List<String>, texts: List<PageText>): ImportedPages {
         fun join(text: (PageText) -> String) = texts.map(text).filter { it.isNotBlank() }.joinToString("\n")
-        return ImportedPages(files, join { it.text }, join { it.boostedText })
+        return ImportedPages(files, join { it.text }, join { it.boostedText }, readFailed = texts.size < files.size)
     }
 
     private fun Bitmap.toPicture(): Picture {

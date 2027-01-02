@@ -130,7 +130,8 @@ class MainActivity : FragmentActivity() {
                 .setGalleryImportAllowed(true)
                 .setPageLimit(5)
                 .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                // Crop and turn only. The fuller modes clean up the photo, which can wipe out faint print.
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_BASE)
                 .build(),
         )
         val startScan = {

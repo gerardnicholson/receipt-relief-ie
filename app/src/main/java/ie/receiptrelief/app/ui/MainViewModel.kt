@@ -46,6 +46,7 @@ data class Draft(
     val ocrText: String = "",
     val isNew: Boolean = true,
     val autoFilled: Boolean = false,
+    val readFailed: Boolean = false,
 )
 
 data class YearSummary(val year: Int, val totals: List<ReliefTotal>, val receipts: List<ReceiptEntity>) {
@@ -102,7 +103,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _message.value = "Couldn't open that file."
                     return@launch
                 }
-                val parsed = withContext(Dispatchers.Default) { ReceiptParser.parseAll(listOf(pages.text, pages.boostedText)) }
+                val parsed = parse(pages)
                 val healthRecord = _tab.value == HomeTab.RECORDS
                 _draft.value = Draft(
                     provider = parsed.provider.orEmpty(),
@@ -113,11 +114,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     imageFiles = pages.imageFiles,
                     ocrText = pages.text,
                     isHealthRecord = healthRecord,
-                    autoFilled = pages.text.isNotBlank(),
+                    autoFilled = true,
+                    readFailed = pages.readFailed,
                 )
                 _screen.value = Screen.EDIT
             } catch (e: Exception) {
                 _message.value = "Something went wrong reading that receipt: ${e.message}"
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    private suspend fun parse(pages: ImportedPages) =
+        withContext(Dispatchers.Default) { ReceiptParser.parseAll(listOf(pages.text, pages.boostedText)) }
+
+    /** Reads the open receipt's photo again. Nothing is stored until the user saves. */
+    fun readAgain() {
+        val open = _draft.value ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val pages = c.importer.readAgain(open.imageFiles)
+                val parsed = parse(pages)
+                // The user may have closed this receipt, or opened another, while it was being read.
+                if (_draft.value?.imageFiles != open.imageFiles) return@launch
+                updateDraft { d ->
+                    d.copy(
+                        // What can't be read now keeps its old value.
+                        provider = parsed.provider ?: d.provider,
+                        date = parsed.date?.format(DATE_FMT) ?: d.date,
+                        amount = parsed.amountCents?.let { centsToText(it) } ?: d.amount,
+                        ocrText = pages.text.ifBlank { d.ocrText },
+                        autoFilled = true,
+                        readFailed = pages.readFailed,
+                    )
+                }
             } finally {
                 _busy.value = false
             }

@@ -63,6 +63,7 @@ import java.time.LocalDate
 fun EditScreen(vm: MainViewModel) {
     val draft by vm.draft.collectAsState()
     val d = draft ?: return
+    val busy by vm.busy.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
@@ -84,11 +85,17 @@ fun EditScreen(vm: MainViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (d.imageFiles.isNotEmpty()) Thumbnails(vm, d.imageFiles)
+            if (d.imageFiles.isNotEmpty() && !d.isNew) {
+                OutlinedButton(onClick = vm::readAgain, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Reading the photo…" else "Read photo again")
+                }
+            }
             if (d.autoFilled) {
                 Text(
-                    "Filled in from the photo. Please check each field.",
+                    if (d.readFailed) "Something went wrong reading the photo. Please fill in the details."
+                    else "Filled in from the photo. Please check each field.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (d.readFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
